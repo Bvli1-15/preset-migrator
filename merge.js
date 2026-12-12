@@ -59,9 +59,29 @@ const regexSig = (r) => JSON.stringify([r?.findRegex ?? '', r?.replaceString ?? 
 
 const nameKey = (n) => String(n ?? '').replace(/\s+/g, '').trim();
 
+/** 内容相似度（字符二元组 Dice 系数，0~1）。只看前 4000 字，够判断了 */
+function bigrams(text) {
+    const t = text.slice(0, 4000);
+    const set = new Set();
+    for (let i = 0; i < t.length - 1; i++) set.add(t.slice(i, i + 2));
+    return set;
+}
+
+function dice(a, b) {
+    if (!a.size || !b.size) return 0;
+    let hit = 0;
+    const [small, big] = a.size < b.size ? [a, b] : [b, a];
+    for (const x of small) if (big.has(x)) hit++;
+    return (2 * hit) / (a.size + b.size);
+}
+
+export const SIMILAR_THRESHOLD = 0.85;
+const SIMILAR_MIN_LEN = 50;
+
 /**
- * 条目索引：先按编号（identifier）找，找不到再按名字找。
- * 有的作者更新时会重新生成所有编号，只有名字没变；重名的条目（如分隔线）不参与名字匹配。
+ * 条目索引：按编号（identifier）→ 名字 → 内容相似度 依次找。
+ * 有的作者更新时会重新生成编号、改名字前的表情，只有内容基本没变；
+ * 重名的条目（如分隔线）不参与名字匹配，太短的条目不参与相似度匹配。
  */
 function indexOf(preset) {
     const list = promptsOf(preset);
@@ -72,15 +92,43 @@ function indexOf(preset) {
         if (k) count.set(k, (count.get(k) ?? 0) + 1);
     }
     const byName = new Map(list.filter(p => count.get(nameKey(p.name)) === 1).map(p => [nameKey(p.name), p]));
+    const candidates = list
+        .filter(p => !BUILTIN_IDS.has(p.identifier))
+        .map(p => ({ p, text: norm(p.content) }))
+        .filter(x => x.text.length >= SIMILAR_MIN_LEN);
+    const gramCache = new Map();
+    const gramsOf = (x) => {
+        if (!gramCache.has(x.p.identifier)) gramCache.set(x.p.identifier, bigrams(x.text));
+        return gramCache.get(x.p.identifier);
+    };
+    const memo = new Map();
+    const findSimilar = (p) => {
+        const text = norm(p?.content);
+        if (text.length < SIMILAR_MIN_LEN) return undefined;
+        const g = bigrams(text);
+        let best, bestScore = SIMILAR_THRESHOLD;
+        for (const x of candidates) {
+            const ratio = x.text.length / text.length;
+            if (ratio < 0.6 || ratio > 1.65) continue;
+            const score = dice(g, gramsOf(x));
+            if (score >= bestScore) { best = x.p; bestScore = score; }
+        }
+        return best;
+    };
     const find = (p) => {
         if (!p) return undefined;
         const hit = byId.get(p.identifier);
         if (hit) return hit;
         if (BUILTIN_IDS.has(p.identifier)) return undefined;
         const k = nameKey(p.name);
-        return k ? byName.get(k) : undefined;
+        const byN = k ? byName.get(k) : undefined;
+        if (byN) return byN;
+        const key = `${p.identifier}\u0000${p.name}`;
+        if (!memo.has(key)) memo.set(key, findSimilar(p));
+        return memo.get(key);
     };
-    return { byId, byName, find };
+    const allNames = new Set(list.map(p => nameKey(p.name)).filter(Boolean));
+    return { byId, byName, find, hasName: (p) => allNames.has(nameKey(p?.name)) };
 }
 
 /**
@@ -138,14 +186,14 @@ export function analyze({ mine, newer, base = null }) {
 
         if (isUserEntry) {
             if (inNew) {
-                if (samePrompt(inNew, p)) {
-                    skipped.push({ ...entry, reason: '新版已经自带这一条' });
-                } else {
-                    added.push({ ...entry, status: 'conflict', checked: false,
-                        note: '新版里有同一条但内容不同。勾选会用你的版本替换新版的' });
-                }
+                const sameName = nameKey(inNew.name) === nameKey(p.name);
+                skipped.push({ ...entry, reason: samePrompt(inNew, p)
+                    ? '新版已经自带这一条'
+                    : (sameName ? '新版里有同名条目（作者更新过内容）' : `新版里有内容几乎一样的「${inNew.name || inNew.identifier}」`) });
             } else if (c && newContents.has(c)) {
                 skipped.push({ ...entry, reason: '新版里已有内容相同的条目' });
+            } else if (newIdx.hasName(p)) {
+                skipped.push({ ...entry, reason: '新版里有同名条目' });
             } else {
                 added.push({ ...entry, status: 'new', checked: true,
                     note: threeWay ? '' : '没有原版对照：也可能是作者在新版删掉的条目，不需要就取消勾选' });

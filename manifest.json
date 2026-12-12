@@ -1,0 +1,12 @@
+{
+    "display_name": "预设迁移助手",
+    "loading_order": 100,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "律",
+    "version": "1.0.0",
+    "homePage": "https://github.com/Bvli1-15/preset-migrator",
+    "auto_update": false
+}

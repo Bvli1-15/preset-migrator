@@ -57,6 +57,32 @@ function regexOf(preset) {
 
 const regexSig = (r) => JSON.stringify([r?.findRegex ?? '', r?.replaceString ?? '']);
 
+const nameKey = (n) => String(n ?? '').replace(/\s+/g, '').trim();
+
+/**
+ * 条目索引：先按编号（identifier）找，找不到再按名字找。
+ * 有的作者更新时会重新生成所有编号，只有名字没变；重名的条目（如分隔线）不参与名字匹配。
+ */
+function indexOf(preset) {
+    const list = promptsOf(preset);
+    const byId = new Map(list.map(p => [p.identifier, p]));
+    const count = new Map();
+    for (const p of list) {
+        const k = nameKey(p.name);
+        if (k) count.set(k, (count.get(k) ?? 0) + 1);
+    }
+    const byName = new Map(list.filter(p => count.get(nameKey(p.name)) === 1).map(p => [nameKey(p.name), p]));
+    const find = (p) => {
+        if (!p) return undefined;
+        const hit = byId.get(p.identifier);
+        if (hit) return hit;
+        if (BUILTIN_IDS.has(p.identifier)) return undefined;
+        const k = nameKey(p.name);
+        return k ? byName.get(k) : undefined;
+    };
+    return { byId, byName, find };
+}
+
 /**
  * 识别你在旧预设里加/改的东西。
  * @param {{mine: object, newer: object, base?: object|null}} input
@@ -66,8 +92,8 @@ const regexSig = (r) => JSON.stringify([r?.findRegex ?? '', r?.replaceString ?? 
  */
 export function analyze({ mine, newer, base = null }) {
     const threeWay = !!base;
-    const newMap = new Map(promptsOf(newer).map(p => [p.identifier, p]));
-    const baseMap = new Map(promptsOf(base).map(p => [p.identifier, p]));
+    const newIdx = indexOf(newer);
+    const baseIdx = indexOf(base);
     const newContents = new Set(promptsOf(newer).map(p => norm(p.content)).filter(Boolean));
     const baseContents = new Set(promptsOf(base).map(p => norm(p.content)).filter(Boolean));
     const nameById = new Map(promptsOf(mine).map(p => [p.identifier, p.name || p.identifier]));
@@ -89,8 +115,8 @@ export function analyze({ mine, newer, base = null }) {
     for (const p of promptsOf(mine)) {
         const id = p.identifier;
         const c = norm(p.content);
-        const inNew = newMap.get(id);
-        const inBase = baseMap.get(id);
+        const inNew = newIdx.find(p);
+        const inBase = base ? baseIdx.find(p) : undefined;
         const info = orderInfo.get(id) ?? { enabled: false, prevName: null, unlisted: true };
         const entry = {
             id,
@@ -180,21 +206,30 @@ export function merge({ mine, newer }, selection, options = {}) {
 
     if (!Array.isArray(result.prompts)) result.prompts = [];
     const minePrompts = new Map(promptsOf(mine).map(p => [p.identifier, p]));
-    const resultIndex = () => new Map(result.prompts.map((p, i) => [p?.identifier, i]));
+    const newIdx = indexOf(newer);
 
     // 1) 条目内容
     const toPlace = new Set();
     for (const id of [...addedSel, ...modSel]) {
         const src = minePrompts.get(id);
         if (!src) continue;
-        const idx = resultIndex().get(id);
-        if (idx === undefined) {
+        const target = newIdx.find(src);
+        const idx = target ? result.prompts.findIndex(p => p?.identifier === target.identifier) : -1;
+        if (idx === -1) {
             result.prompts.push(clone(src));
             toPlace.add(id);
         } else {
-            result.prompts[idx] = clone(src); // 替换为你的版本，位置沿用新版
+            // 替换为你的版本，编号和位置沿用新版
+            result.prompts[idx] = { ...clone(src), identifier: target.identifier };
         }
     }
+
+    // 你的条目编号 → 新版里对应的编号（编号相同，或名字相同）
+    const toResultId = (mineId) => {
+        if (toPlace.has(mineId)) return mineId;
+        const src = minePrompts.get(mineId) ?? { identifier: mineId };
+        return newIdx.find(src)?.identifier;
+    };
 
     // 2) 排序：每条放回你原来的位置——接在原来前一个条目后面
     const mineOrders = ordersOf(mine);
@@ -211,22 +246,32 @@ export function merge({ mine, newer }, selection, options = {}) {
         if (!src) continue;
         const order = target.order;
         if (options.keepToggles) {
-            const mineEnabled = new Map(src.map(x => [x.identifier, !!x.enabled]));
+            const mineEnabled = new Map();
+            for (const x of src) {
+                const rid = toResultId(x.identifier);
+                if (rid) mineEnabled.set(rid, !!x.enabled);
+            }
             for (const x of order) {
                 if (mineEnabled.has(x.identifier)) x.enabled = mineEnabled.get(x.identifier);
             }
         }
-        const has = (id) => order.some(x => x.identifier === id);
+        const posOf = (mineId) => {
+            const rid = toResultId(mineId);
+            return rid ? order.findIndex(x => x.identifier === rid) : -1;
+        };
         src.forEach((item, i) => {
-            if (!toPlace.has(item.identifier) || has(item.identifier)) return;
+            if (!toPlace.has(item.identifier) || order.some(x => x.identifier === item.identifier)) return;
             const newItem = { identifier: item.identifier, enabled: !!item.enabled };
-            for (let j = i - 1; j >= 0; j--) {
-                const at = order.findIndex(x => x.identifier === src[j].identifier);
-                if (at !== -1) { order.splice(at + 1, 0, newItem); return; }
-            }
-            for (let j = i + 1; j < src.length; j++) {
-                const at = order.findIndex(x => x.identifier === src[j].identifier);
-                if (at !== -1) { order.splice(at, 0, newItem); return; }
+            // 从近到远找原来的邻居：前一个、后一个、前两个、后两个……
+            for (let d = 1; d < src.length; d++) {
+                if (i - d >= 0) {
+                    const at = posOf(src[i - d].identifier);
+                    if (at !== -1) { order.splice(at + 1, 0, newItem); return; }
+                }
+                if (i + d < src.length) {
+                    const at = posOf(src[i + d].identifier);
+                    if (at !== -1) { order.splice(at, 0, newItem); return; }
+                }
             }
             order.push(newItem);
         });

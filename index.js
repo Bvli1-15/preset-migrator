@@ -140,7 +140,11 @@ function renderResult(a) {
     const mode = a.threeWay
         ? '已对照原版旧预设，三方比较。'
         : '没有提供原版旧预设，只能和新版比较：作者在新版删掉的条目也会被列出来，请自己看一下。';
-    let html = `<div class="pm-mode">${mode}</div>`;
+    const baseName = $(`#${ID}_base`).val() === NONE_OPT ? '（不使用）' : slotName('base');
+    let html = `<div class="pm-mode">${mode}<br>我的：${esc(slotName('mine'))}<br>新版：${esc(slotName('newer'))}<br>原版：${esc(baseName)}</div>`;
+    if (a.threeWay && !a.added.length) {
+        html += '<div class="pm-note">没有找到你新加的条目。如果你确定加过，看看“原版旧预设”是不是选成了已经加过条目的那个——原版要选作者发布的、你没动过的旧版。</div>';
+    }
 
     const group = (title, list, kind) => list.length
         ? `<div class="pm-group"><div class="pm-group-title">${title}（${list.length}）</div>${list.map(x => itemHtml(kind, x, kind === 'regex' ? esc(x.findRegex) : '')).join('')}</div>`
@@ -221,8 +225,11 @@ async function onSave() {
         if (ok !== POPUP_RESULT.AFFIRMATIVE && ok !== true) return;
     }
     try {
-        await manager.savePreset(name, buildMerged());
-        toastr.success(`已保存并切换到「${name}」`, '迁移完成');
+        const merged = buildMerged();
+        const before = new Set((lastInput.newer.prompts ?? []).map(p => p.identifier));
+        const addedCount = (merged.prompts ?? []).filter(p => !before.has(p.identifier)).length;
+        await manager.savePreset(name, merged);
+        toastr.success(`已保存并切换到「${name}」，加入了 ${addedCount} 条新条目`, '迁移完成');
         fillSelects();
     } catch (err) {
         console.error('[预设迁移助手]', err);

@@ -118,9 +118,6 @@ async function onFilePicked(e) {
 
 function itemHtml(kind, x, extra = '') {
     const preview = String(x.content ?? '').trim();
-    const where = kind === 'added'
-        ? (x.inOrder ? (x.prevName ? `原来接在「${esc(x.prevName)}」后面` : '原来在最前面') : '不在排序里（只保留条目）')
-        : '';
     const state = x.inOrder || kind !== 'added' ? `<span class="pm-tag ${x.enabled ? 'on' : 'off'}">${x.enabled ? '开' : '关'}</span>` : '';
     return `
     <div class="pm-item">
@@ -128,7 +125,7 @@ function itemHtml(kind, x, extra = '') {
         <input type="checkbox" data-kind="${kind}" data-id="${esc(x.id ?? x.key)}" ${x.checked ? 'checked' : ''}>
         <span class="pm-name">${esc(x.name)}</span> ${state}
       </label>
-      <div class="pm-meta">${[where, extra].filter(Boolean).join(' · ')}</div>
+      ${extra ? `<div class="pm-meta">${extra}</div>` : ''}
       ${x.note ? `<div class="pm-note">${esc(x.note)}</div>` : ''}
       ${preview ? `<details><summary>查看内容</summary><pre>${esc(preview)}</pre></details>` : ''}
     </div>`;

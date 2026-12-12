@@ -11,7 +11,7 @@ const pm = () => ctx().getPresetManager('openai');
 const slots = {
     mine: { label: '我的预设', hint: '', optional: false, file: null },
     newer: { label: '新版预设', hint: '', optional: false, file: null },
-    base: { label: '原版预设（可选）', hint: '你没改过的旧版原件，有它识别更准', optional: true, file: null },
+    base: { label: '原版预设（可选）', hint: '', optional: true, file: null },
 };
 
 let lastAnalysis = null;

@@ -149,15 +149,13 @@ function renderResult(a) {
         ? `<div class="pm-group"><div class="pm-group-title">${title}（${list.length}）</div>${list.map(x => itemHtml(kind, x, kind === 'regex' ? esc(x.findRegex) : '')).join('')}</div>`
         : '';
 
-    html += group('原版里没有的条目', a.added, 'added');
-    html += group('和原版内容不同的条目', a.modified, 'modified');
-    html += group('预设里的正则', a.regex, 'regex');
+    html += group('新添的条目', a.added, 'added');
     if (a.skipped.length) {
         html += `<details class="pm-group"><summary>已跳过（${a.skipped.length}）</summary>${a.skipped.map(x => `<div class="pm-meta">「${esc(x.name)}」：${esc(x.reason)}</div>`).join('')}</details>`;
     }
 
-    if (!a.added.length && !a.modified.length && !a.regex.length) {
-        html += '<div class="pm-empty">没有找到需要搬过去的东西。</div>';
+    if (!a.added.length) {
+        html += '<div class="pm-empty">没有找到新添的条目。</div>';
         $r.html(html);
         return;
     }
@@ -165,8 +163,6 @@ function renderResult(a) {
     const defName = `${slotName('newer')}（含我的条目）`;
     html += `
     <div class="pm-group">
-      <label class="checkbox_label"><input type="checkbox" id="${ID}_toggles"> 沿用我对作者条目的开关</label>
-      <label class="checkbox_label"><input type="checkbox" id="${ID}_sampling"> 保留我的采样参数（温度、上下文长度等）</label>
       <label for="${ID}_outname"><b>保存为</b> <small>同名会覆盖，覆盖前会确认</small></label>
       <input id="${ID}_outname" class="text_pole" value="${esc(defName)}">
       <div class="pm-row">
@@ -194,20 +190,18 @@ function onAnalyze() {
         return;
     }
     lastInput = { mine, newer, base };
-    lastAnalysis = analyze(lastInput);
+    const full = analyze(lastInput);
+    // 只搬新添的条目：原版里没有、新版里也没有的
+    lastAnalysis = { ...full, added: full.added.filter(x => x.checked), modified: [], regex: [] };
     renderResult(lastAnalysis);
 }
 
 function buildMerged() {
-    const sel = { added: [], modified: [], regex: [] };
-    $(`#${ID}_result input[type=checkbox][data-kind]:checked`).each((_, el) => {
-        sel[$(el).data('kind')].push(String($(el).attr('data-id')));
+    const added = [];
+    $(`#${ID}_result input[type=checkbox][data-kind="added"]:checked`).each((_, el) => {
+        added.push(String($(el).attr('data-id')));
     });
-    return merge(lastInput, sel, {
-        keepToggles: $(`#${ID}_toggles`).prop('checked'),
-        keepSampling: $(`#${ID}_sampling`).prop('checked'),
-        uuid: ctx().uuidv4,
-    });
+    return merge(lastInput, { added }, { uuid: ctx().uuidv4 });
 }
 
 async function onSave() {

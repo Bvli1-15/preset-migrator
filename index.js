@@ -9,9 +9,9 @@ const pm = () => ctx().getPresetManager('openai');
 
 /** 每个槽位：从下拉框选已有预设，或从文件读取 */
 const slots = {
-    mine: { label: '我的预设', hint: '旧版，已经填了你自己的条目', optional: false, file: null },
-    newer: { label: '新版预设', hint: '作者更新后的版本（先导入酒馆）', optional: false, file: null },
-    base: { label: '原版旧预设（可选）', hint: '你没改过的旧版原件，有它识别更准', optional: true, file: null },
+    mine: { label: '我的预设', hint: '', optional: false, file: null },
+    newer: { label: '新版预设', hint: '', optional: false, file: null },
+    base: { label: '原版预设（可选）', hint: '你没改过的旧版原件，有它识别更准', optional: true, file: null },
 };
 
 let lastAnalysis = null;
@@ -26,7 +26,7 @@ function slotHtml(key) {
     // iOS 只允许用户直接点按来打开文件选择器，所以用 <label> 包住文件框，不用代码去点它
     return `
     <div class="pm-slot">
-        <label for="${ID}_${key}"><b>${esc(s.label)}</b> <small>${esc(s.hint)}</small></label>
+        <label for="${ID}_${key}"><b>${esc(s.label)}</b>${s.hint ? ` <small>${esc(s.hint)}</small>` : ''}</label>
         <div class="pm-row pm-slot-row">
             <select id="${ID}_${key}" class="text_pole pm-grow" data-slot="${key}"></select>
             <label class="menu_button pm-file-btn" title="从文件选择">
@@ -46,7 +46,6 @@ function panelHtml() {
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-          <p class="pm-tip">把你在旧预设里自己加的条目（文风、COT 等）搬到作者的新版预设里。只用于对话补全（Chat Completion）预设。改完旧预设记得先保存。点 <i class="fa-solid fa-folder-open"></i> 可以直接用 json 文件。</p>
           ${slotHtml('mine')}
           ${slotHtml('newer')}
           ${slotHtml('base')}
@@ -138,12 +137,12 @@ function itemHtml(kind, x, extra = '') {
 function renderResult(a) {
     const $r = $(`#${ID}_result`).empty();
     const mode = a.threeWay
-        ? '已对照原版旧预设，三方比较。'
-        : '没有提供原版旧预设，只能和新版比较：作者在新版删掉的条目也会被列出来，请自己看一下。';
+        ? '已对照原版预设，三方比较。'
+        : '没有提供原版预设，只能和新版比较：作者在新版删掉的条目也会被列出来，请自己看一下。';
     const baseName = $(`#${ID}_base`).val() === NONE_OPT ? '（不使用）' : slotName('base');
     let html = `<div class="pm-mode">${mode}<br>我的：${esc(slotName('mine'))}<br>新版：${esc(slotName('newer'))}<br>原版：${esc(baseName)}</div>`;
     if (a.threeWay && !a.added.length) {
-        html += '<div class="pm-note">没有找到你新加的条目。如果你确定加过，看看“原版旧预设”是不是选成了已经加过条目的那个——原版要选作者发布的、你没动过的旧版。</div>';
+        html += '<div class="pm-note">没有找到你新加的条目。如果你确定加过，看看“原版预设”是不是选成了已经加过条目的那个——原版要选作者发布的、你没动过的旧版。</div>';
     }
 
     const group = (title, list, kind) => list.length

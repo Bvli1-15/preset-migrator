@@ -6,7 +6,7 @@
     "js": "index.js",
     "css": "style.css",
     "author": "律",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "homePage": "https://github.com/Bvli1-15/preset-migrator",
     "auto_update": false
 }

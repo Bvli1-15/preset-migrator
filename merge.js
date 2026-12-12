@@ -1,0 +1,260 @@
+// 预设迁移核心逻辑：不依赖 SillyTavern，可以单独测试。
+
+/** SillyTavern 内置条目（标记位、主提示词等），永远不算“你新加的” */
+export const BUILTIN_IDS = new Set([
+    'main', 'nsfw', 'jailbreak', 'enhanceDefinitions',
+    'worldInfoBefore', 'worldInfoAfter', 'charDescription', 'charPersonality',
+    'scenario', 'personaDescription', 'dialogueExamples', 'chatHistory',
+]);
+
+/** 勾选“保留我的采样参数”时，从你的预设带过去的字段 */
+export const SAMPLING_KEYS = [
+    'temperature', 'frequency_penalty', 'presence_penalty', 'top_p', 'top_k', 'top_a',
+    'min_p', 'repetition_penalty', 'openai_max_context', 'openai_max_tokens',
+    'max_context_unlocked', 'seed', 'n', 'reasoning_effort', 'stream_openai',
+];
+
+const GLOBAL_CHAR_ID = 100001;
+
+export const clone = (o) => JSON.parse(JSON.stringify(o ?? null));
+
+/** 内容比较时忽略换行符差异、行尾空格和首尾空白 */
+export function norm(s) {
+    return String(s ?? '')
+        .replace(/\r\n?/g, '\n')
+        .split('\n').map(l => l.replace(/[ \t　]+$/g, '')).join('\n')
+        .trim();
+}
+
+function promptSig(p) {
+    return JSON.stringify([
+        norm(p?.content), p?.role ?? 'system',
+        Number(p?.injection_position ?? 0), Number(p?.injection_depth ?? 4),
+        Number(p?.injection_order ?? 100),
+    ]);
+}
+
+const samePrompt = (a, b) => promptSig(a) === promptSig(b);
+
+function promptsOf(preset) {
+    return Array.isArray(preset?.prompts) ? preset.prompts.filter(p => p && p.identifier) : [];
+}
+
+function ordersOf(preset) {
+    return Array.isArray(preset?.prompt_order) ? preset.prompt_order.filter(o => o && Array.isArray(o.order)) : [];
+}
+
+/** 找“全局”那份排序（character_id 100001），没有就用第一份 */
+function globalOrder(preset) {
+    const orders = ordersOf(preset);
+    return (orders.find(o => Number(o.character_id) === GLOBAL_CHAR_ID) ?? orders[0])?.order ?? [];
+}
+
+function regexOf(preset) {
+    const list = preset?.extensions?.regex_scripts;
+    return Array.isArray(list) ? list.filter(Boolean) : [];
+}
+
+const regexSig = (r) => JSON.stringify([r?.findRegex ?? '', r?.replaceString ?? '']);
+
+/**
+ * 识别你在旧预设里加/改的东西。
+ * @param {{mine: object, newer: object, base?: object|null}} input
+ *   mine  = 你正在用的旧预设（加了自己的条目）
+ *   newer = 作者发布的新版
+ *   base  = 可选，没动过的旧版原件。提供后识别更准（三方对比）
+ */
+export function analyze({ mine, newer, base = null }) {
+    const threeWay = !!base;
+    const newMap = new Map(promptsOf(newer).map(p => [p.identifier, p]));
+    const baseMap = new Map(promptsOf(base).map(p => [p.identifier, p]));
+    const newContents = new Set(promptsOf(newer).map(p => norm(p.content)).filter(Boolean));
+    const baseContents = new Set(promptsOf(base).map(p => norm(p.content)).filter(Boolean));
+    const nameById = new Map(promptsOf(mine).map(p => [p.identifier, p.name || p.identifier]));
+
+    // 你的排序里每个条目的开关状态和“前一个条目”
+    const myOrder = globalOrder(mine);
+    const orderInfo = new Map();
+    myOrder.forEach((item, i) => {
+        orderInfo.set(item.identifier, {
+            enabled: !!item.enabled,
+            prevName: i > 0 ? (nameById.get(myOrder[i - 1].identifier) ?? myOrder[i - 1].identifier) : null,
+        });
+    });
+
+    const added = [];
+    const modified = [];
+    const skipped = [];
+
+    for (const p of promptsOf(mine)) {
+        const id = p.identifier;
+        const c = norm(p.content);
+        const inNew = newMap.get(id);
+        const inBase = baseMap.get(id);
+        const info = orderInfo.get(id) ?? { enabled: false, prevName: null, unlisted: true };
+        const entry = {
+            id,
+            name: p.name || id,
+            role: p.role || 'system',
+            content: p.content ?? '',
+            enabled: info.enabled,
+            prevName: info.prevName,
+            inOrder: orderInfo.has(id),
+        };
+
+        const isBuiltin = BUILTIN_IDS.has(id);
+        let isUserEntry;
+        if (threeWay) {
+            isUserEntry = !isBuiltin && !inBase && !(c && baseContents.has(c));
+        } else {
+            isUserEntry = !isBuiltin && !inNew;
+        }
+
+        if (isUserEntry) {
+            if (inNew) {
+                if (samePrompt(inNew, p)) {
+                    skipped.push({ ...entry, reason: '新版已经自带这一条' });
+                } else {
+                    added.push({ ...entry, status: 'conflict', checked: false,
+                        note: '新版里有同一条但内容不同。勾选会用你的版本替换新版的' });
+                }
+            } else if (c && newContents.has(c)) {
+                skipped.push({ ...entry, reason: '新版里已有内容相同的条目' });
+            } else {
+                added.push({ ...entry, status: 'new', checked: true,
+                    note: threeWay ? '' : '没有原版对照：也可能是作者在新版删掉的条目，不需要就取消勾选' });
+            }
+            continue;
+        }
+
+        // 不是新加的：看看你有没有改过它
+        if (threeWay) {
+            if (inBase && !samePrompt(inBase, p)) {
+                if (!inNew) {
+                    added.push({ ...entry, status: 'new', checked: false,
+                        note: '你改过这条，但作者在新版删掉了它' });
+                } else if (!samePrompt(inNew, p)) {
+                    const authorChanged = !samePrompt(inBase, inNew);
+                    modified.push({ ...entry, authorChanged, checked: !authorChanged,
+                        note: authorChanged ? '作者在新版也改了这条，勾选会覆盖作者的更新' : '' });
+                }
+            }
+        } else if (inNew && !samePrompt(inNew, p) && (c || norm(inNew.content))) {
+            modified.push({ ...entry, authorChanged: null, checked: false,
+                note: '没有原版对照，分不清是你改的还是作者更新的。勾选会用你的版本' });
+        }
+    }
+
+    // 预设绑定的正则
+    const newRegex = regexOf(newer);
+    const baseRegex = regexOf(base);
+    const newRegexIds = new Set(newRegex.map(r => r.id).filter(Boolean));
+    const newRegexSigs = new Set(newRegex.map(regexSig));
+    const baseRegexIds = new Set(baseRegex.map(r => r.id).filter(Boolean));
+    const baseRegexSigs = new Set(baseRegex.map(regexSig));
+    const regex = [];
+    regexOf(mine).forEach((r, index) => {
+        const key = r.id || `#${index}`;
+        const fromBase = threeWay && ((r.id && baseRegexIds.has(r.id)) || baseRegexSigs.has(regexSig(r)));
+        const inNew = (r.id && newRegexIds.has(r.id)) || newRegexSigs.has(regexSig(r));
+        if (fromBase || inNew) return;
+        regex.push({ key, index, name: r.scriptName || '(未命名正则)', findRegex: r.findRegex ?? '', checked: true });
+    });
+
+    return { threeWay, added, modified, skipped, regex };
+}
+
+/**
+ * 按勾选结果生成合并后的新预设（不会改动传入的对象）。
+ * @param {{mine: object, newer: object}} input
+ * @param {{added?: Iterable<string>, modified?: Iterable<string>, regex?: Iterable<string>}} selection 勾选的 id / key
+ * @param {{keepSampling?: boolean, keepToggles?: boolean, uuid?: () => string}} [options]
+ */
+export function merge({ mine, newer }, selection, options = {}) {
+    const result = clone(newer);
+    const pick = (x) => new Set(x ?? []);
+    const addedSel = pick(selection.added);
+    const modSel = pick(selection.modified);
+    const regexSel = pick(selection.regex);
+    const uuid = options.uuid ?? (() => `pm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+
+    if (!Array.isArray(result.prompts)) result.prompts = [];
+    const minePrompts = new Map(promptsOf(mine).map(p => [p.identifier, p]));
+    const resultIndex = () => new Map(result.prompts.map((p, i) => [p?.identifier, i]));
+
+    // 1) 条目内容
+    const toPlace = new Set();
+    for (const id of [...addedSel, ...modSel]) {
+        const src = minePrompts.get(id);
+        if (!src) continue;
+        const idx = resultIndex().get(id);
+        if (idx === undefined) {
+            result.prompts.push(clone(src));
+            toPlace.add(id);
+        } else {
+            result.prompts[idx] = clone(src); // 替换为你的版本，位置沿用新版
+        }
+    }
+
+    // 2) 排序：每条放回你原来的位置——接在原来前一个条目后面
+    const mineOrders = ordersOf(mine);
+    // 同一个角色 id 的排序对应；新版的全局排序（100001）找不到对应时用你的全局排序
+    const findMineOrder = (charId) => {
+        const exact = mineOrders.find(o => Number(o.character_id) === Number(charId));
+        if (exact) return exact.order;
+        if (Number(charId) === GLOBAL_CHAR_ID) return globalOrder(mine);
+        return null;
+    };
+
+    for (const target of ordersOf(result)) {
+        const src = findMineOrder(target.character_id);
+        if (!src) continue;
+        const order = target.order;
+        if (options.keepToggles) {
+            const mineEnabled = new Map(src.map(x => [x.identifier, !!x.enabled]));
+            for (const x of order) {
+                if (mineEnabled.has(x.identifier)) x.enabled = mineEnabled.get(x.identifier);
+            }
+        }
+        const has = (id) => order.some(x => x.identifier === id);
+        src.forEach((item, i) => {
+            if (!toPlace.has(item.identifier) || has(item.identifier)) return;
+            const newItem = { identifier: item.identifier, enabled: !!item.enabled };
+            for (let j = i - 1; j >= 0; j--) {
+                const at = order.findIndex(x => x.identifier === src[j].identifier);
+                if (at !== -1) { order.splice(at + 1, 0, newItem); return; }
+            }
+            for (let j = i + 1; j < src.length; j++) {
+                const at = order.findIndex(x => x.identifier === src[j].identifier);
+                if (at !== -1) { order.splice(at, 0, newItem); return; }
+            }
+            order.push(newItem);
+        });
+    }
+
+    // 3) 预设绑定的正则
+    const mineRegex = regexOf(mine);
+    if (regexSel.size) {
+        result.extensions = (result.extensions && typeof result.extensions === 'object') ? result.extensions : {};
+        const list = Array.isArray(result.extensions.regex_scripts) ? result.extensions.regex_scripts : [];
+        const ids = new Set(list.map(r => r.id));
+        mineRegex.forEach((r, index) => {
+            const key = r.id || `#${index}`;
+            if (!regexSel.has(key)) return;
+            const copy = clone(r);
+            if (!copy.id || ids.has(copy.id)) copy.id = uuid();
+            ids.add(copy.id);
+            list.push(copy);
+        });
+        result.extensions.regex_scripts = list;
+    }
+
+    // 4) 采样参数
+    if (options.keepSampling) {
+        for (const k of SAMPLING_KEYS) {
+            if (mine && Object.prototype.hasOwnProperty.call(mine, k)) result[k] = clone(mine[k]);
+        }
+    }
+
+    return result;
+}

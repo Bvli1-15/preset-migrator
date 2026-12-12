@@ -1,0 +1,19 @@
+.pm-root .pm-tip { font-size: 0.9em; opacity: 0.8; margin: 4px 0 8px; }
+.pm-root .pm-slot { margin-bottom: 8px; }
+.pm-root .pm-slot small, .pm-root label small { opacity: 0.65; font-weight: normal; }
+.pm-root .pm-row { display: flex; gap: 6px; align-items: center; margin: 6px 0; }
+.pm-root .pm-grow { flex: 1; justify-content: center; }
+.pm-root .pm-mode { font-size: 0.85em; opacity: 0.8; margin: 8px 0; padding: 6px 8px; border-left: 3px solid var(--SmartThemeQuoteColor, #888); }
+.pm-root .pm-group { margin: 10px 0; }
+.pm-root .pm-group-title { font-weight: bold; margin-bottom: 4px; }
+.pm-root .pm-item { padding: 6px 8px; margin: 4px 0; border: 1px solid var(--SmartThemeBorderColor, #444); border-radius: 6px; }
+.pm-root .pm-item .checkbox_label { align-items: center; }
+.pm-root .pm-name { font-weight: 600; word-break: break-word; }
+.pm-root .pm-tag { font-size: 0.75em; padding: 0 6px; border-radius: 8px; margin-left: 4px; }
+.pm-root .pm-tag.on { background: rgba(80, 180, 100, 0.25); }
+.pm-root .pm-tag.off { background: rgba(150, 150, 150, 0.25); }
+.pm-root .pm-meta { font-size: 0.8em; opacity: 0.7; margin-top: 2px; word-break: break-all; }
+.pm-root .pm-note { font-size: 0.8em; color: var(--warning, #e0a040); margin-top: 2px; }
+.pm-root details summary { cursor: pointer; font-size: 0.85em; opacity: 0.8; margin-top: 2px; }
+.pm-root pre { white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto; font-size: 0.8em; margin: 4px 0 0; padding: 6px; background: rgba(0, 0, 0, 0.2); border-radius: 4px; }
+.pm-root .pm-empty { opacity: 0.7; margin: 8px 0; }

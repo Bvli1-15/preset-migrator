@@ -23,11 +23,17 @@ const esc = (s) => String(s ?? '')
 
 function slotHtml(key) {
     const s = slots[key];
+    // iOS 只允许用户直接点按来打开文件选择器，所以用 <label> 包住文件框，不用代码去点它
     return `
     <div class="pm-slot">
         <label for="${ID}_${key}"><b>${esc(s.label)}</b> <small>${esc(s.hint)}</small></label>
-        <select id="${ID}_${key}" class="text_pole" data-slot="${key}"></select>
-        <input type="file" accept=".json,application/json" id="${ID}_${key}_file" data-slot="${key}" hidden>
+        <div class="pm-row pm-slot-row">
+            <select id="${ID}_${key}" class="text_pole pm-grow" data-slot="${key}"></select>
+            <label class="menu_button pm-file-btn" title="从文件选择">
+                <i class="fa-solid fa-folder-open"></i>
+                <input type="file" id="${ID}_${key}_file" data-slot="${key}" class="pm-file-input">
+            </label>
+        </div>
     </div>`;
 }
 
@@ -40,7 +46,7 @@ function panelHtml() {
           <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-          <p class="pm-tip">把你在旧预设里自己加的条目（文风、COT 等）搬到作者的新版预设里。只用于对话补全（Chat Completion）预设。改完旧预设记得先保存。</p>
+          <p class="pm-tip">把你在旧预设里自己加的条目（文风、COT 等）搬到作者的新版预设里。只用于对话补全（Chat Completion）预设。改完旧预设记得先保存。点 <i class="fa-solid fa-folder-open"></i> 可以直接用 json 文件。</p>
           ${slotHtml('mine')}
           ${slotHtml('newer')}
           ${slotHtml('base')}
@@ -66,7 +72,6 @@ function fillSelects() {
         else $sel.append(new Option('— 请选择 —', ''));
         for (const n of names) $sel.append(new Option(n, n));
         if (slots[key].file) $sel.append(new Option(`📄 ${slots[key].file.name}`, FILE_OPT));
-        $sel.append(new Option('📁 从文件选择…', `${FILE_OPT}_pick`));
         if (prev && $sel.find(`option[value="${CSS.escape(prev)}"]`).length) $sel.val(prev);
         else if (key === 'mine' && current && names.includes(current)) $sel.val(current);
         else $sel.prop('selectedIndex', 0);
@@ -88,12 +93,6 @@ function slotName(key) {
 }
 
 function onSelectChange(e) {
-    const key = $(e.target).data('slot');
-    if ($(e.target).val() === `${FILE_OPT}_pick`) {
-        $(`#${ID}_${key}_file`).val('').trigger('click');
-        // 用户取消选择时退回之前的选项
-        $(e.target).val(slots[key].file ? FILE_OPT : (slots[key].optional ? NONE_OPT : ''));
-    }
     $(`#${ID}_result`).empty();
     lastAnalysis = null;
 }
@@ -108,9 +107,13 @@ async function onFilePicked(e) {
         slots[key].file = { name: file.name, data };
         fillSelects();
         $(`#${ID}_${key}`).val(FILE_OPT);
+        $(`#${ID}_result`).empty();
+        lastAnalysis = null;
         toastr.success(`已读取 ${file.name}`);
     } catch (err) {
         toastr.error(String(err.message || err), '读取失败');
+    } finally {
+        e.target.value = ''; // 允许再次选择同一个文件
     }
 }
 

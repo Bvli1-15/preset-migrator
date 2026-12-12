@@ -17,3 +17,7 @@
 .pm-root details summary { cursor: pointer; font-size: 0.85em; opacity: 0.8; margin-top: 2px; }
 .pm-root pre { white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow-y: auto; font-size: 0.8em; margin: 4px 0 0; padding: 6px; background: rgba(0, 0, 0, 0.2); border-radius: 4px; }
 .pm-root .pm-empty { opacity: 0.7; margin: 8px 0; }
+.pm-root .pm-slot-row { margin: 0; }
+.pm-root .pm-slot-row select { margin: 0; min-width: 0; }
+.pm-root .pm-file-btn { position: relative; overflow: hidden; margin: 0; flex: 0 0 auto; }
+.pm-root .pm-file-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }

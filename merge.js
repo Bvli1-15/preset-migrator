@@ -206,7 +206,7 @@ export function analyze({ mine, newer, base = null }) {
             if (inBase && !samePrompt(inBase, p)) {
                 if (!inNew) {
                     added.push({ ...entry, status: 'new', checked: false,
-                        note: '你改过这条，但作者在新版删掉了它' });
+                        note: '原版里有这条但内容不一样，新版里没有它' });
                 } else if (!samePrompt(inNew, p)) {
                     const authorChanged = !samePrompt(inBase, inNew);
                     modified.push({ ...entry, authorChanged, checked: !authorChanged,

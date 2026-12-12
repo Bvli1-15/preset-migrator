@@ -149,8 +149,8 @@ function renderResult(a) {
         ? `<div class="pm-group"><div class="pm-group-title">${title}（${list.length}）</div>${list.map(x => itemHtml(kind, x, kind === 'regex' ? esc(x.findRegex) : '')).join('')}</div>`
         : '';
 
-    html += group('你新加的条目', a.added, 'added');
-    html += group('你改过的原有条目', a.modified, 'modified');
+    html += group('原版里没有的条目', a.added, 'added');
+    html += group('和原版内容不同的条目', a.modified, 'modified');
     html += group('预设里的正则', a.regex, 'regex');
     if (a.skipped.length) {
         html += `<details class="pm-group"><summary>已跳过（${a.skipped.length}）</summary>${a.skipped.map(x => `<div class="pm-meta">「${esc(x.name)}」：${esc(x.reason)}</div>`).join('')}</details>`;
